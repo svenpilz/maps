@@ -1,0 +1,102 @@
+[package]
+name = "maps"
+version = "0.1.0"
+edition = "2021"
+description = "OpenStreetMap renderer with road markings, kerbs, crossings, street furniture and surface patterns, plus a 3D RC model car drive mode; native desktop + web/wasm"
+license = "MIT"
+
+[lib]
+name = "maps"
+path = "src/lib.rs"
+
+[[bin]]
+name = "maps"
+path = "src/main.rs"
+required-features = ["app"]
+
+[[bin]]
+name = "mapstool"
+path = "src/bin/mapstool.rs"
+
+[features]
+default = ["app"]
+# "app" gates the bevy renderer binary. Core (loading/processing/export) builds
+# without it, which keeps `cargo test --no-default-features` fast.
+app = ["dep:bevy", "dep:dejavu", "dep:image"]
+# Populates ProcessedTile's debug_area_* test hooks. Off in production;
+# enabled for test builds via the self dev-dependency below (integration
+# tests link the lib without cfg(test), so a feature is the only gate that
+# covers them).
+debug-hooks = []
+
+[dependencies]
+# DejaVu Sans Mono bytes for the app's overlay texts (bevy's built-in default
+# font is ASCII-only); pure data crate, no dependencies, MIT/Apache-2.0.
+dejavu = { version = "2.37", optional = true }
+# Screenshot image encoding (PNG/JPG): feature-unified with bevy_render's
+# `image` dependency, so bevy's screenshot `save_to_disk` gains the JPG
+# encoder (PNG comes in via bevy's "png" feature). App-only.
+image = { version = "0.25", optional = true, default-features = false, features = [
+    "png",
+    "jpeg",
+] }
+# Scene config files (screenshots) are TOML, parsed with serde.
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+# nalgebra provides the core 2D vector type (`V = Vector2<f64>`).
+nalgebra = "0.35"
+# zero-dependency port of Mapbox earcut; triangulates polygons with holes.
+earcutr = "0.5"
+# pure-Rust port of Clipper2 3.0; clips polylines (open paths) to polygons.
+clipper2-rust = "2.0"
+osmpbfreader = "0.19.1"
+png = "0.18"
+bevy = { version = "0.18.1", optional = true, default-features = false, features = [
+    "std",
+    "async_executor",
+    "multi_threaded",
+    "bevy_asset",
+    "bevy_state",
+    "bevy_log",
+    "bevy_window",
+    "bevy_winit",
+    "bevy_input_focus",
+    "custom_cursor",
+    "reflect_auto_register",
+    "bevy_render",
+    "bevy_core_pipeline",
+    "bevy_sprite",
+    "bevy_sprite_render",
+    "bevy_text",
+    "default_font",
+    "bevy_image",
+    "bevy_mesh",
+    "bevy_camera",
+    "bevy_color",
+    "bevy_shader",
+    "touch",
+    "wayland",
+    "webgl2",
+    "png",
+] }
+
+[dev-dependencies]
+# Self dev-dependency: enables `debug-hooks` when building tests so the
+# debug_area_* hooks are populated there but not in production builds.
+# default-features = false keeps the bevy `app` feature out of test builds.
+maps = { path = ".", default-features = false, features = ["debug-hooks"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon = "1.12"
+
+[profile.release]
+opt-level = 3
+# Keep incremental rebuilds fast: LTO forces cargo to disable incremental
+# compilation, which made every small edit re-optimize+re-link all of bevy.
+incremental = true
+
+[profile.dev]
+opt-level = 1
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
