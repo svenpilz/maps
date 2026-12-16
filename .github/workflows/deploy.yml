@@ -1,0 +1,61 @@
+# Deploy the web (WASM) build to GitHub Pages.
+#
+# One-time repo setup: Settings > Pages > Source: "GitHub Actions".
+# No secrets or PAT needed — the workflow declares `pages: write` +
+# `id-token: write` itself.
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      # pin the toolchain the old GitLab pipeline's rust:1.100 image provided
+      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      # cargo cache layout from the Cargo Book CI guide; ~/.cargo/bin also
+      # covers the wasm-bindgen CLI, whose version is pinned via Cargo.lock
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+      # .cargo/config.toml points the host linker at clang+lld; python3 runs gen_license.py
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang lld python3
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo build --release --target wasm32-unknown-unknown
+      # wasm-bindgen CLI must match the wasm-bindgen crate pinned in Cargo.lock
+      - run: cargo install --force wasm-bindgen-cli --locked --version "$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p}' Cargo.lock | head -1)"
+      - run: wasm-bindgen --target web --out-dir web --out-name maps target/wasm32-unknown-unknown/release/maps.wasm
+      - run: gzip -k -9 web/maps_bg.wasm
+      - run: python3 web/gen_license.py
+      # stage exactly the files that make up the site (not gen_license.py)
+      - run: mkdir site && cp web/index.html web/license.html web/maps.js web/maps_bg.wasm web/maps_bg.wasm.gz site/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - uses: actions/deploy-pages@v5
+        id: deployment
